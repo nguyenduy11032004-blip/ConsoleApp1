@@ -18,6 +18,7 @@
 
 	<ItemGroup>
 	  <Folder Include="Ảnh VD\4-12-26-VD1\" />
+	  <Folder Include="Ảnh VD\4-12-26-VD2\" />
 	</ItemGroup>
 
 </Project>
