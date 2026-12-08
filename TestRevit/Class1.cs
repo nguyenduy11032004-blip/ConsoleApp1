@@ -15,74 +15,81 @@ namespace TestRevit_2
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
         {
             UIDocument uidoc = commandData.Application.ActiveUIDocument;
-            ICollection<ElementId> ids = uidoc.Selection.GetElementIds();
             Document doc = uidoc.Document;
+            Selection selElement = uidoc.Selection;
 
-            StringBuilder sb = new StringBuilder();
+            string[] paramNames = { "ElementID", "Position_X1", "Position_Y1", "Position_Z1", "Position_X2", "Position_Y2", "Position_Z2" };
+
             Transaction trans = new Transaction(doc);
-            trans.Start("Move selected elements");
-            foreach (ElementId elemId in ids)
+            trans.Start("Add and Set Wall Location");
+          
+            string path = Path.Combine(Path.GetTempPath(), "ShareParameter.txt");
+            File.Create(path).Close();
+            doc.Application.SharedParametersFilename = path;
+            DefinitionFile defFile = doc.Application.OpenSharedParameterFile();
+
+            SetNewParameterToWall(uidoc.Application, defFile, paramNames);
+            doc.Regenerate();
+
+            //Lấy tọa độ 2 đầu mút 
+            foreach (ElementId eleId in selElement.GetElementIds())
             {
-                Element elem = doc.GetElement(elemId);
-                XYZ translationVector = new XYZ(10, 10, 0);
-                sb.AppendLine(moveElement(doc, elem, translationVector));
+                Wall wall = doc.GetElement(eleId) as Wall;
+                if (wall != null)
+                {
+                    LocationCurve locationCurve = wall.Location as LocationCurve;
+                    XYZ startPoint = locationCurve.Curve.GetEndPoint(0);
+                    XYZ endPoint = locationCurve.Curve.GetEndPoint(1);
+
+                    SetParam(wall, "ElementID", wall.Id.ToString());
+                    SetParam(wall, "Position_X1", startPoint.X.ToString());
+                    SetParam(wall, "Position_Y1", startPoint.Y.ToString());
+                    SetParam(wall, "Position_Z1", startPoint.Z.ToString());
+                    SetParam(wall, "Position_X2", endPoint.X.ToString());
+                    SetParam(wall, "Position_Y2", endPoint.Y.ToString());
+                    SetParam(wall, "Position_Z2", endPoint.Z.ToString());
+                }
             }
+
             trans.Commit();
-            MessageBox.Show(sb.ToString());
+            MessageBox.Show("Set dữ liệu tọa độ tường thành công!");
             return Result.Succeeded;
         }
 
-        private string moveElement(Document doc, Element elem, XYZ translationVector)
+        private void SetNewParameterToWall(UIApplication app, DefinitionFile myDefinitionFile, string[] paramNames)
         {
-            StringBuilder sb = new StringBuilder(); //Ghi lại thông tin chuyển đổi
-            LocationPoint ptLocation = null;
-            LocationCurve lineLocation = null;
+            DefinitionGroup myGroup = myDefinitionFile.Groups.Create("Revit API Course");
 
-            FamilyInstance fm = elem as FamilyInstance;
-            if (fm != null)
+            CategorySet myCategories = app.Application.Create.NewCategorySet();
+            Category myCategory = Category.GetCategory(app.ActiveUIDocument.Document, BuiltInCategory.OST_Walls);
+            myCategories.Insert(myCategory);
+
+            InstanceBinding instanceBinding = app.Application.Create.NewInstanceBinding(myCategories);
+            BindingMap bindingMap = app.ActiveUIDocument.Document.ParameterBindings;
+
+            foreach (string name in paramNames)
             {
-                ptLocation = fm.Location as LocationPoint;
-                lineLocation = fm.Location as LocationCurve;
+                ExternalDefinitionCreationOptions option = new ExternalDefinitionCreationOptions(name, SpecTypeId.String.Text);
+                Definition myDefinition = myGroup.Definitions.Create(option);
+                bindingMap.Insert(myDefinition, instanceBinding, GroupTypeId.Text);
             }
-            Wall wall = elem as Wall;
-            if (wall != null)
+        }
+
+        private void SetParam(Element ele, string paramName, string value)
+        {
+            foreach (Parameter para in ele.Parameters)
             {
-                lineLocation = wall.Location as LocationCurve;
+                if (para.Definition.Name == paramName)
+                {
+                    try
+                    {
+                        para.Set(value);
+                    }
+                    catch (Exception) { }
+                    break;
+                }
             }
-            if (ptLocation != null) //Đối tượng là column, Door
-            {
-                XYZ oldPlace = ptLocation.Point;
-                ptLocation.Move(translationVector);
-                XYZ newplace = ptLocation.Point;
-                sb.AppendLine("Tọa độ TRƯỚC KHI dịch chuyển:");
-                sb.AppendLine(oldPlace.ToString());
-                sb.AppendLine("Tọa độ SAU KHI dịch chuyển:");
-                sb.AppendLine(newplace.ToString());
-            }
-            else //LineLocation != null
-            {
-                lineLocation.Move(translationVector);
-                Line line = lineLocation.Curve as Line;
-                XYZ oldPlace1 = line.GetEndPoint(0);
-                XYZ oldPlace2 = line.GetEndPoint(1);
-
-                lineLocation.Move(translationVector);
-                Line line1 = lineLocation.Curve as Line;
-
-                XYZ newplace1 = line1.GetEndPoint(0);
-                XYZ newplace2 = line1.GetEndPoint(1);
-
-                sb.AppendLine("Tạo độ của điểm start point TRƯỚC KHI di chuyển:");
-                sb.AppendLine(oldPlace1.ToString());
-                sb.AppendLine("Tạo độ của điểm start point SAU KHI di chuyển:");
-                sb.AppendLine(newplace1.ToString());
-
-                sb.AppendLine("Tọa độ của điểm end point TRƯỚC KHI di chuyển:");
-                sb.AppendLine(oldPlace2.ToString());
-                sb.AppendLine("Tọa độ của điểm end point SAU KHI di chuyển:");
-                sb.AppendLine(newplace2.ToString());
-            }
-            return sb.ToString();
         }
     }
 }
+
